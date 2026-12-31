@@ -1,0 +1,1 @@
+{"name":"考卷批改","short_name":"考卷批改","description":"拍照辨識是非題與選擇題，自動計分並列出錯誤題號","lang":"zh-Hant","start_url":"./","scope":"./","display":"standalone","background_color":"#ffffff","theme_color":"#c8102e","icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
