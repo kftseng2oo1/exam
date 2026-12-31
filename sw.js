@@ -1,5 +1,5 @@
 // 有網路時一律拿最新版，離線時才用快取
-const C='exam-v1',F=['./','index.html','manifest.json','icon-192.png','icon-512.png','apple-touch-icon.png'];
+const C='exam-v2',F=['./','index.html','manifest.json','icon-192.png','icon-512.png','apple-touch-icon.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 // 同網域還有其他 App，只清自己的舊快取
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('exam-v')&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
