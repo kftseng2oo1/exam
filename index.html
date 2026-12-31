@@ -140,9 +140,9 @@ table{width:100%;border-collapse:collapse;font-size:16px}th,td{text-align:start;
 </style>
 <section id="v-cls" hidden>
 <h2>匯入班級名單</h2>
-<p class="dim" style="margin:6px 0 12px">Excel 或 CSV，要有「學號」和「姓名」兩欄。和「成績掃描」用的是同一種名單，班級名稱取自檔名。</p>
+<p class="dim" style="margin:6px 0 12px">Excel、CSV 或 Markdown（.md），要有「學號」和「姓名」兩欄。和「成績掃描」用的是同一種名單，班級名稱取自檔名。</p>
 <button class="main" id="b-xls" style="width:100%;min-height:64px;font-size:20px">選擇名單檔案</button>
-<input type="file" id="f-xls" multiple accept=".xlsx,.xls,.csv,.txt,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden>
+<input type="file" id="f-xls" multiple accept=".xlsx,.xls,.csv,.txt,.md,.markdown,text/markdown,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden>
 <p id="c-msg" role="status" class="w" style="margin:10px 0"></p>
 <details style="margin-bottom:24px"><summary style="min-height:44px;padding:8px 0;cursor:pointer">或貼上名單</summary>
 <label>班級名稱<input id="c-name" autocomplete="off"></label><label style="margin-top:10px">每行一位：學號 姓名<textarea id="c-text" rows="6" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></label><button id="b-paste" style="margin-top:10px">匯入貼上的名單</button></details>
@@ -284,6 +284,19 @@ const rematch=()=>S.papers.forEach(p=>{if(p.st==='ok'&&p.m!=='ok'&&(p.cls||''))m
 /* 讀取名單檔 */
 const HX=/學號|student\s*(id|no)/i,HN=/姓名|^name$|student\s*name/i,ID=/^[A-Za-z]{0,3}\d{5,12}$/;
 function roster(rows){
+  const a=byColumn(rows),b=byScan(rows);return b.length>a.length?b:a;
+}
+/* 不靠欄位，逐列找「學號」和旁邊的「姓名」；同一列有兩組也可以 */
+function byScan(rows){
+  const seen=new Set(),out=[],nm=c=>/^[\u3400-\u9fff·．]{2,6}$/.test(c);
+  rows.forEach(q=>{
+    const c=q.flatMap(x=>String(x==null?'':x).trim().replace(/([\u3400-\u9fff])[ \u3000](?=[\u3400-\u9fff](?:[ \u3000]|$))/g,'$1').split(/[\s\u3000]+/)).filter(Boolean);
+    c.forEach((x,i)=>{const sid=x.toUpperCase();if(!/^[A-Z]{1,3}\d{5,10}$/.test(sid)||seen.has(sid))return;
+      const name=[c[i+1],c[i+2],c[i-1]].find(y=>y&&nm(y));if(name){seen.add(sid);out.push({sid,name})}});
+  });
+  return out;
+}
+function byColumn(rows){
   rows=rows.map(q=>q.map(c=>String(c==null?'':c).replace(/[\s\u3000]+/g,' ').trim()));
   let h=rows.findIndex(q=>q.some(c=>HX.test(c.replace(/ /g,'')))&&q.some(c=>HN.test(c.replace(/ /g,'')))),i,n;
   if(h>=0){i=rows[h].findIndex(c=>HX.test(c.replace(/ /g,'')));n=rows[h].findIndex((c,k)=>k!==i&&HN.test(c.replace(/ /g,'')))}
@@ -294,6 +307,11 @@ function roster(rows){
   rows.slice(h+1).forEach(q=>{const sid=(q[i]||'').replace(/ /g,'').toUpperCase(),name=(q[n]||'').replace(/([\u3400-\u9fff]) (?=[\u3400-\u9fff])/g,'$1');if(/\d{4,}/.test(sid)&&name&&!seen.has(sid)){seen.add(sid);out.push({sid,name})}});
   return out;
 }
+/* Markdown 表格或純文字 */
+const mdLines=t=>t.split(/\r?\n/).filter(l=>l.trim()&&!/^[\s|:\-]+$/.test(l)).flatMap(l=>{
+  l=l.replace(/<br\s*\/?>/gi,' ').replace(/&nbsp;/g,' ').replace(/\*\*|__|`/g,'');
+  if(!l.includes('|'))return lines(l.replace(/^\s*(#+|[-*+]|\d+[.)])\s+/,'').replace(/\\(.)/g,'$1'));
+  return[l.replace(/\\\|/g,'\u0001').trim().replace(/^\||\|$/g,'').split('|').map(c=>c.replace(/\u0001/g,'|').replace(/\\(.)/g,'$1').trim())]});
 const lines=t=>t.split(/\r?\n/).filter(l=>l.trim()).map(l=>/[\t,，]/.test(l)?(l.match(/("([^"]|"")*"|[^\t,，]*)([\t,，]|$)/g)||[]).map(c=>c.replace(/[\t,，]$/,'').replace(/^"|"$/g,'').replace(/""/g,'"')):l.trim().split(/\s+/));
 const decode=b=>{try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(e){return new TextDecoder('big5').decode(b)}};
 let lib;
@@ -304,6 +322,10 @@ async function sheets(f){
   if(u[0]===60||(u[0]===239&&u[3]===60)){ /* 學校系統常把網頁表格存成 .xls */
     const d=new DOMParser().parseFromString(decode(buf),'text/html');
     return[...d.querySelectorAll('table')].map(t=>['',[...t.rows].map(q=>[...q.cells].map(c=>c.textContent))])}
+  if(!(u[0]===80&&u[1]===75)&&!(u[0]===208&&u[1]===207)){ /* 不是 Excel 檔，就當文字讀 */
+    const t=decode(buf),out=[['',mdLines(t)]];
+    if(/<table/i.test(t))[...new DOMParser().parseFromString(t,'text/html').querySelectorAll('table')].forEach(b=>out[0][1].push(...[...b.rows].map(q=>[...q.cells].map(c=>c.textContent))));
+    return out}
   const X=await xlsx(),wb=X.read(u,{type:'array'});
   return wb.SheetNames.map(n=>[n,X.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:false,defval:''})]);
 }
@@ -322,7 +344,7 @@ async function importFiles(inp){
     try{const g=(await sheets(f)).map(([n,q])=>[n,roster(q)]).filter(x=>x[1].length);
       if(!g.length)out.push(`${f.name}：找不到學號和姓名欄位`);
       else g.forEach(([n,st],i)=>out.push(putClass(g.length>1?base+' '+(n||i+1):base,st)));
-    }catch(e){out.push(`${f.name}：${/元件/.test(e.message)?e.message:'無法讀取，請另存成 .xlsx 或 .csv 再試'}`)}
+    }catch(e){out.push(`${f.name}：${/元件/.test(e.message)?e.message:'無法讀取，請改用 .xlsx、.csv 或 .md'}`)}
   }
   draw();$('c-msg').textContent=out.join('；');
 }
@@ -450,7 +472,7 @@ $('o-cand').onclick=e=>{const b=e.target.closest('button');if(b){const c=S.class
 $('o-pick').onchange=e=>{const x=CLS4(cur).st.find(q=>q.sid===e.target.value);if(x)setSt(x)};
 $('g-cls').onchange=e=>{S.cls=e.target.value;save();draw()};
 $('b-xls').onclick=()=>$('f-xls').click();$('f-xls').onchange=e=>importFiles(e.target);
-$('b-paste').onclick=()=>{const st=roster(lines($('c-text').value));if(!st.length){$('c-msg').textContent='看不出學號和姓名，請每行寫「學號 姓名」。';return}const m=putClass($('c-name').value.trim()||'我的班級',st);$('c-text').value='';draw();$('c-msg').textContent=m};
+$('b-paste').onclick=()=>{const st=roster(mdLines($('c-text').value));if(!st.length){$('c-msg').textContent='看不出學號和姓名，請每行寫「學號 姓名」。';return}const m=putClass($('c-name').value.trim()||'我的班級',st);$('c-text').value='';draw();$('c-msg').textContent=m};
 $('c-list').onclick=e=>{const b=e.target.closest('button');if(!b)return;const c=S.classes.find(q=>q.id===(b.dataset.use||b.dataset.rm));
   if(b.dataset.use){S.cls=c.id;save();tab='grade';go(null)}
   else twice(b,()=>{S.papers.forEach(p=>{if(p.cls===c.id){p.cls='';p.m=''}});S.classes=S.classes.filter(q=>q!==c);if(S.cls===c.id)S.cls=S.classes.length?S.classes[0].id:'';save();draw()})};
